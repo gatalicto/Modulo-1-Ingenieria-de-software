@@ -1,0 +1,123 @@
+"""RF-04.01: casos asignados al capturista y catálogos del módulo."""
+
+from datetime import datetime
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import AsignacionCaso, Caso, Etiqueta, Evidencia
+from app.respuestas import ok
+from app.seguridad import UsuarioActual, obtener_usuario_actual
+from app.services import plantillas
+
+router = APIRouter(prefix="/api/v1/capturista", tags=["Capturista: casos y catálogos"])
+
+ESTATUS = ("ABIERTO", "EN INVESTIGACION", "EN PAUSA", "CERRADO")
+
+
+def _mayor(*fechas):
+    validas = [f for f in fechas if f is not None]
+    if not validas:
+        return None
+    try:
+        return max(validas)
+    except TypeError:  # mezcla de fechas con y sin zona horaria
+        return max(validas, key=lambda f: f.replace(tzinfo=None))
+
+
+@router.get("/casos-asignados")
+def listar_casos_asignados(
+    estatus: Optional[str] = Query(None, description="Filtra por estatus del caso"),
+    q: Optional[str] = Query(None, max_length=100, description="Folio o título"),
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    """Solo los casos que el usuario tiene asignados, con estatus y última
+    actualización (la más reciente entre el caso y su evidencia)."""
+    consulta = (
+        db.query(AsignacionCaso, Caso)
+        .join(Caso, Caso.id_caso == AsignacionCaso.id_caso)
+        .filter(
+            AsignacionCaso.id_usuario == usuario.id_usuario,
+            AsignacionCaso.activo.is_(True),
+        )
+    )
+    if estatus and estatus.upper() in ESTATUS:
+        consulta = consulta.filter(Caso.estatus == estatus.upper())
+    if q:
+        patron = q.strip().lower()
+        consulta = consulta.filter(
+            or_(
+                func.lower(Caso.numero_caso).contains(patron, autoescape=True),
+                func.lower(Caso.titulo).contains(patron, autoescape=True),
+            )
+        )
+
+    filas = consulta.all()
+    ids = {caso.id_caso for _, caso in filas}
+    conteos = {}
+    if ids:
+        conteos = {
+            id_caso: (total, ultima)
+            for id_caso, total, ultima in db.query(
+                Evidencia.id_caso,
+                func.count(Evidencia.id_evidencia),
+                func.max(Evidencia.fecha_ultima_modificacion),
+            )
+            .filter(Evidencia.id_caso.in_(ids), Evidencia.activo.is_(True))
+            .group_by(Evidencia.id_caso)
+        }
+
+    casos: dict[int, dict] = {}
+    for asignacion, caso in filas:
+        if caso.id_caso in casos:
+            casos[caso.id_caso]["roles_en_caso"].append(asignacion.rol_en_caso)
+            continue
+        total, ultima_evidencia = conteos.get(caso.id_caso, (0, None))
+        casos[caso.id_caso] = {
+            "id_caso": caso.id_caso,
+            "numero_caso": caso.numero_caso,
+            "titulo": caso.titulo,
+            "categoria_delito": caso.categoria_delito,
+            "prioridad": caso.prioridad,
+            "estatus": caso.estatus,
+            "roles_en_caso": [asignacion.rol_en_caso],
+            "fecha_asignacion": asignacion.fecha_asignacion,
+            "total_evidencias": total,
+            "ultima_actualizacion": _mayor(
+                caso.fecha_ultima_modificacion, ultima_evidencia
+            ),
+        }
+
+    lista = sorted(
+        casos.values(),
+        key=lambda c: (c["ultima_actualizacion"] or datetime.min).replace(tzinfo=None),
+        reverse=True,
+    )
+    return ok(lista, f"{len(lista)} caso(s) asignado(s)")
+
+
+@router.get("/tipos-entidad")
+def listar_tipos_entidad(
+    db: Session = Depends(get_db),
+    _: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    """Catálogo de tipos de entidad con los campos del formulario dinámico."""
+    return ok([plantillas.tipo_con_campos(t) for t in plantillas.tipos_activos(db)])
+
+
+@router.get("/etiquetas")
+def listar_etiquetas(
+    db: Session = Depends(get_db),
+    _: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    etiquetas = db.query(Etiqueta).order_by(Etiqueta.nombre).all()
+    return ok(
+        [
+            {"id_etiqueta": e.id_etiqueta, "nombre": e.nombre, "color": e.color}
+            for e in etiquetas
+        ]
+    )
