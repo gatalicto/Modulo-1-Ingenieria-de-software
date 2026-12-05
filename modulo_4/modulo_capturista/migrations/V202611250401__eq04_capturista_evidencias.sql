@@ -177,8 +177,13 @@ CREATE TABLE IF NOT EXISTS cap_relaciones_evidencia (
         CHECK (id_evidencia_origen <> id_evidencia_destino)
 );
 
+-- Impide relaciones activas duplicadas en ambos sentidos.
 CREATE UNIQUE INDEX IF NOT EXISTS uk_rel_activa
-    ON cap_relaciones_evidencia (id_evidencia_origen, id_evidencia_destino, tipo_relacion)
+    ON cap_relaciones_evidencia (
+        (LEAST(id_evidencia_origen, id_evidencia_destino)),
+        (GREATEST(id_evidencia_origen, id_evidencia_destino)),
+        tipo_relacion
+    )
     WHERE activo;
 
 -- Etiquetas (RF-04.06)
