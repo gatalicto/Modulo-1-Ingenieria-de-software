@@ -37,6 +37,27 @@ const MATERIAL_INICIAL = {
   categoria_relacionada: "",
 };
 
+const obtenerTokenJwt = () => {
+  if (typeof window !== "undefined") {
+    return (
+      window.localStorage.getItem("udint_token") ||
+      window.localStorage.getItem("token") ||
+      import.meta.env.VITE_DEV_JWT_TOKEN ||
+      ""
+    );
+  }
+  return import.meta.env.VITE_DEV_JWT_TOKEN || "";
+};
+
+const construirHeaders = (extraHeaders = {}) => {
+  const token = obtenerTokenJwt();
+  const headers = { ...extraHeaders };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+};
+
 export default function App() {
   const [pestana, setPestana] = useState("catalogo");
   const [herramientas, setHerramientas] = useState([]);
@@ -67,9 +88,14 @@ export default function App() {
       if (modeloFiltro) params.set("modelo_costo", modeloFiltro);
       params.set("limit", "100");
 
+      const authHeaders = construirHeaders();
       const [resCat, resCats] = await Promise.all([
-        fetch(`${API_BASE}/api/v1/herramientas?${params.toString()}`),
-        fetch(`${API_BASE}/api/v1/herramientas/categorias`),
+        fetch(`${API_BASE}/api/v1/herramientas?${params.toString()}`, {
+          headers: authHeaders,
+        }),
+        fetch(`${API_BASE}/api/v1/herramientas/categorias`, {
+          headers: authHeaders,
+        }),
       ]);
       const dataCat = await resCat.json();
       const dataCats = await resCats.json();
@@ -85,9 +111,15 @@ export default function App() {
 
   const cargarMateriales = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/herramientas/materiales`);
+      const res = await fetch(`${API_BASE}/api/v1/herramientas/materiales`, {
+        headers: construirHeaders(),
+      });
       const data = await res.json();
-      if (res.ok) setMateriales(data.data || []);
+      if (res.ok) {
+        setMateriales(data.data || []);
+      } else {
+        setError(data.detail || "Error al cargar materiales");
+      }
     } catch (err) {
       setError(err.message);
     }
@@ -96,10 +128,15 @@ export default function App() {
   const buscarRecomendaciones = async (tipo = entidadRec) => {
     try {
       const res = await fetch(
-        `${API_BASE}/api/v1/herramientas/recomendaciones?tipo_entidad=${encodeURIComponent(tipo)}`
+        `${API_BASE}/api/v1/herramientas/recomendaciones?tipo_entidad=${encodeURIComponent(tipo)}`,
+        { headers: construirHeaders() }
       );
       const data = await res.json();
-      if (res.ok) setRecomendaciones(data.data?.data || []);
+      if (res.ok) {
+        setRecomendaciones(data.data?.data || []);
+      } else {
+        setError(data.detail || "Error al obtener recomendaciones");
+      }
     } catch (err) {
       setError(err.message);
     }
@@ -117,9 +154,15 @@ export default function App() {
   const abrirFicha = async (id) => {
     setError("");
     try {
-      const res = await fetch(`${API_BASE}/api/v1/herramientas/${id}`);
+      const res = await fetch(`${API_BASE}/api/v1/herramientas/${id}`, {
+        headers: construirHeaders(),
+      });
       const data = await res.json();
-      if (res.ok) setSeleccionada(data.data);
+      if (res.ok) {
+        setSeleccionada(data.data);
+      } else {
+        setError(data.detail || "Error al abrir la ficha");
+      }
     } catch (err) {
       setError(err.message);
     }
@@ -135,7 +178,7 @@ export default function App() {
     const method = editandoId ? "PUT" : "POST";
     const res = await fetch(url, {
       method,
-      headers: { "Content-Type": "application/json" },
+      headers: construirHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(formHerramienta),
     });
     const data = await res.json();
@@ -153,12 +196,16 @@ export default function App() {
     setError("");
     const res = await fetch(`${API_BASE}/api/v1/herramientas/${id}`, {
       method: "DELETE",
+      headers: construirHeaders(),
     });
-    if (res.ok) {
-      setMensaje("Herramienta dada de baja");
-      if (seleccionada?.id_herramienta === id) setSeleccionada(null);
-      cargarCatalogo();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data.detail || "No se pudo dar de baja la herramienta");
+      return;
     }
+    setMensaje("Herramienta dada de baja");
+    if (seleccionada?.id_herramienta === id) setSeleccionada(null);
+    cargarCatalogo();
   };
 
   const subirCsv = async (e) => {
@@ -170,6 +217,7 @@ export default function App() {
     formData.append("archivo", archivo);
     const res = await fetch(`${API_BASE}/api/v1/herramientas/importar-csv`, {
       method: "POST",
+      headers: construirHeaders(),
       body: formData,
     });
     const data = await res.json();
@@ -188,7 +236,7 @@ export default function App() {
     setError("");
     const res = await fetch(`${API_BASE}/api/v1/herramientas/materiales`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: construirHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         ...formMaterial,
         categoria_relacionada: formMaterial.categoria_relacionada || null,

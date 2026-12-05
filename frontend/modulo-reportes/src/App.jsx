@@ -2,6 +2,14 @@ import { useState, useEffect, useRef } from 'react';
 
 const API_BASE = 'http://127.0.0.1:8000/api/v1/reportes';
 
+const obtenerHeadersAuth = () => {
+  const token =
+    localStorage.getItem('token') ||
+    localStorage.getItem('access_token') ||
+    localStorage.getItem('udint_token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
 export default function App() {
   const [dashboard, setDashboard] = useState({
     abiertos: 0,
@@ -32,6 +40,10 @@ export default function App() {
   const chartCasosInstance = useRef(null);
   const chartEvidenciasInstance = useRef(null);
 
+  const sinDatosCasos = dashboard.abiertos + dashboard.en_proceso + dashboard.cerrados === 0;
+
+  const categoriasDisponibles = [...new Set(herramientas.map((h) => h.categoria))].sort();
+  
   const construirQuery = (tipo = 'casos') => {
     const params = new URLSearchParams();
     if (fechaInicio) params.append('fecha_inicio', fechaInicio);
@@ -54,20 +66,27 @@ export default function App() {
 
   const cargarDatos = async () => {
     try {
+      const headers = obtenerHeadersAuth();
       const qsCasos = construirQuery('casos');
       const qsCaptura = construirQuery('captura');
       const qsHerr = construirQuery('herramientas');
+      const qsCanales = construirQuery('canales');
       const qsAudit = construirQuery('auditoria');
 
       const [resDash, resCasos, resEvid, resHerr, resCan, resAudit] =
         await Promise.all([
-          fetch(`${API_BASE}/dashboard${qsCasos}`),
-          fetch(`${API_BASE}/casos${qsCasos}`),
-          fetch(`${API_BASE}/estadisticas/evidencias${qsCaptura}`),
-          fetch(`${API_BASE}/herramientas${qsHerr}`),
-          fetch(`${API_BASE}/canales`),
-          fetch(`${API_BASE}/auditoria${qsAudit}`),
+          fetch(`${API_BASE}/dashboard${qsCasos}`, { headers }),
+          fetch(`${API_BASE}/casos${qsCasos}`, { headers }),
+          fetch(`${API_BASE}/estadisticas/evidencias${qsCaptura}`, { headers }),
+          fetch(`${API_BASE}/herramientas${qsHerr}`, { headers }),
+          fetch(`${API_BASE}/canales${qsCanales}`, { headers }),
+          fetch(`${API_BASE}/auditoria${qsAudit}`, { headers }),
         ]);
+
+      if ([resDash, resCasos, resEvid, resHerr, resCan, resAudit].some((r) => r.status === 401)) {
+        console.warn('Sesión no autorizada o token expirado');
+        return;
+      }
 
       const [dataDash, dataCasos, dataEvid, dataHerr, dataCan, dataAudit] =
         await Promise.all([
@@ -98,7 +117,7 @@ export default function App() {
     if (!window.Chart) return;
 
     if (chartCasosInstance.current) chartCasosInstance.current.destroy();
-    if (canvasCasosRef.current) {
+    if (canvasCasosRef.current && !sinDatosCasos) {
       chartCasosInstance.current = new window.Chart(canvasCasosRef.current, {
         type: 'doughnut',
         data: {
@@ -127,41 +146,66 @@ export default function App() {
     }
 
     if (chartEvidenciasInstance.current) chartEvidenciasInstance.current.destroy();
-    if (canvasEvidenciasRef.current && evidencias.por_tipo_entidad.length > 0) {
-      chartEvidenciasInstance.current = new window.Chart(
-        canvasEvidenciasRef.current,
-        {
-          type: 'bar',
-          data: {
-            labels: evidencias.por_tipo_entidad.map((e) => e.tipo),
-            datasets: [
-              {
-                label: 'Cantidad de Evidencias',
-                data: evidencias.por_tipo_entidad.map((e) => e.cantidad),
-                backgroundColor: ['#0891b2', '#6366f1', '#14b8a6'],
-                borderRadius: 6,
-              },
-            ],
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: {
-              x: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } },
-              y: {
-                beginAtZero: true,
-                ticks: { color: '#94a3b8' },
-                grid: { color: '#1e293b' },
+    if (canvasEvidenciasRef.current) {
+      let labels = [];
+      let valores = [];
+      let colores = ['#0891b2', '#6366f1', '#14b8a6', '#f59e0b'];
+      let esHorizontal = false;
+
+      if (tabActiva === 'herramientas') {
+        const topHerramientas = herramientas.slice(0, 10);
+        labels = topHerramientas.map((h) => h.nombre);
+        valores = topHerramientas.map((h) => h.consultas);
+        esHorizontal = true;
+      } else if (tabActiva === 'canales') {
+        labels = canales.map((c) => c.canal);
+        valores = canales.map((c) => c.consultas_totales);
+      } else {
+        labels = evidencias.por_tipo_entidad.map((e) => e.tipo);
+        valores = evidencias.por_tipo_entidad.map((e) => e.cantidad);
+      }
+
+      if (labels.length > 0) {
+        chartEvidenciasInstance.current = new window.Chart(
+          canvasEvidenciasRef.current,
+          {
+            type: 'bar',
+            data: {
+              labels,
+              datasets: [
+                {
+                  label: 'Total',
+                  data: valores,
+                  backgroundColor: colores,
+                  borderRadius: 6,
+                },
+              ],
+            },
+            options: {
+              indexAxis: esHorizontal ? 'y' : 'x',
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { display: false } },
+              scales: {
+                x: {
+                  beginAtZero: true,
+                  ticks: { color: '#94a3b8' },
+                  grid: { color: '#1e293b' },
+                },
+                y: {
+                  beginAtZero: true,
+                  ticks: { color: '#94a3b8' },
+                  grid: { color: '#1e293b' },
+                },
               },
             },
-          },
-        }
-      );
+          }
+        );
+      }
     }
-  }, [dashboard, evidencias]);
+  }, [dashboard, evidencias,herramientas,canales,tabActiva]);
 
-  const descargarArchivo = (formato) => {
+  const descargarArchivo = async (formato) => {
     const params = new URLSearchParams();
     params.append('tipo_reporte', tabActiva.toUpperCase());
     if (fechaInicio) params.append('fecha_inicio', fechaInicio);
@@ -171,7 +215,28 @@ export default function App() {
     if (idUsuarioAudit) params.append('id_usuario', idUsuarioAudit);
     if (categoriaHerr) params.append('categoria', categoriaHerr);
 
-    window.open(`${API_BASE}/exportar/${formato}?${params.toString()}`, '_blank');
+    const ext = formato === 'excel' ? 'xlsx' : 'pdf';
+    const url = `${API_BASE}/exportar/${formato}?${params.toString()}`;
+
+    try {
+      const resp = await fetch(url, { headers: obtenerHeadersAuth() });
+      if (!resp.ok) {
+        alert(`No se pudo descargar el reporte (${resp.status})`);
+        return;
+      }
+
+      const blob = await resp.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = `reporte_${tabActiva.toLowerCase()}_udint.${ext}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
+    } catch (error) {
+      console.error(`Error descargando ${formato}:`, error);
+    }
   };
 
   const badgePrioridad = (p) => {
@@ -198,6 +263,13 @@ export default function App() {
     }`;
   };
 
+  const sinDatosSegundaGrafica =
+    tabActiva === 'herramientas'
+      ? herramientas.length === 0
+      : tabActiva === 'canales'
+      ? canales.length === 0
+      : evidencias.por_tipo_entidad.length === 0;
+
   const tabs = [
     { id: 'casos', label: `Casos (${casos.length})` },
     { id: 'captura', label: 'Captura' },
@@ -207,25 +279,16 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="min-h-screen bg-slate-950 text-slate-100 px-6 py-5">
+      <div className="w-full space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
           <div className="flex items-center gap-3">
-            <svg className="w-6 h-6 text-cyan-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 3v18h18M7 16v-4m4 4V8m4 8v-6m4 6V5" />
-            </svg>
             <div>
               <h1 className="text-xl font-bold text-slate-100">
-                Reportes y Analítica OSINT
+                Módulo de Reportes
               </h1>
-              <p className="text-xs text-slate-400">
-                Consolidación estadística, auditoría y exportación oficial
-              </p>
             </div>
           </div>
-          <span className="text-xs bg-slate-900 border border-slate-800 text-slate-300 px-3 py-1.5 rounded-md">
-            Consulta Solo Lectura
-          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -262,7 +325,9 @@ export default function App() {
                 Tiempo Promedio Atención
               </div>
               <div className="text-3xl font-bold text-cyan-400 mt-1">
-                {dashboard.tiempo_promedio_atencion_dias} días
+                {dashboard.tiempo_promedio_atencion_dias > 0
+                  ? `${dashboard.tiempo_promedio_atencion_dias} días`
+                  : 'Sin cierres'}
               </div>
             </div>
             <span className="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
@@ -297,11 +362,11 @@ export default function App() {
             {tabActiva === 'auditoria' ? (
               <div className="md:col-span-4">
                 <label className="block text-xs font-medium text-slate-400 mb-1">
-                  ID Usuario (Auditoría)
+                  Usuario / UUID (Auditoría)
                 </label>
                 <input
-                  type="number"
-                  placeholder="Todos los usuarios (Ej. 1)"
+                  type="text"
+                  placeholder="ID, UUID o usuario"
                   value={idUsuarioAudit}
                   onChange={(e) => setIdUsuarioAudit(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 text-slate-100 rounded-md px-2.5 py-1.5 text-sm focus:outline-none focus:border-cyan-500"
@@ -318,10 +383,11 @@ export default function App() {
                   className="w-full bg-slate-950 border border-slate-800 text-slate-100 rounded-md px-2.5 py-1.5 text-sm focus:outline-none focus:border-cyan-500"
                 >
                   <option value="">Todas las categorías</option>
-                  <option value="Redes Sociales">Redes Sociales</option>
-                  <option value="Dominios y Correos">Dominios y Correos</option>
-                  <option value="Cuentas Vinculadas">Cuentas Vinculadas</option>
-                  <option value="Telefonia">Telefonía</option>
+                  {categoriasDisponibles.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
                 </select>
               </div>
             ) : (
@@ -352,8 +418,11 @@ export default function App() {
                     className="w-full bg-slate-950 border border-slate-800 text-slate-100 rounded-md px-2.5 py-1.5 text-sm focus:outline-none focus:border-cyan-500"
                   >
                     <option value="">Todos</option>
-                    <option value="2">Investigador ID 2</option>
-                    <option value="3">Investigador ID 3</option>
+                    {evidencias.por_capturista.map((cap) => (
+                      <option key={cap.id_capturista} value={cap.id_capturista}>
+                        {cap.nombre}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </>
@@ -387,17 +456,36 @@ export default function App() {
             <h6 className="text-sm font-semibold text-center text-slate-200 mb-3">
               Distribución de Casos por Estatus
             </h6>
-            <div className="h-56 flex justify-center">
-              <canvas ref={canvasCasosRef}></canvas>
+            <div className="h-56 flex items-center justify-center">
+              {sinDatosCasos && (
+                <p className="text-xs text-slate-400 text-center">
+                  Sin casos para mostrar con los filtros aplicados.
+                </p>
+              )}
+              <canvas
+                ref={canvasCasosRef}
+                className={sinDatosCasos ? 'hidden' : ''}
+              ></canvas>
             </div>
           </div>
           <div className="md:col-span-7 bg-slate-900 rounded-lg border border-slate-800 p-4">
             <h6 className="text-sm font-semibold text-center text-slate-200 mb-3">
-              Evidencias Recolectadas por Tipo de Entidad (Total:{' '}
-              {evidencias.total_evidencias})
+              {tabActiva === 'herramientas'
+                ? 'Top 10 Herramientas OSINT Más Utilizadas'
+                : tabActiva === 'canales'
+                ? 'Comparativa de Consultas por Canal Externo'
+                : `Evidencias Recolectadas por Tipo de Entidad (Total: ${evidencias.total_evidencias})`}
             </h6>
-            <div className="h-56">
-              <canvas ref={canvasEvidenciasRef}></canvas>
+            <div className="h-56 flex items-center justify-center">
+              {sinDatosSegundaGrafica && (
+                <p className="text-xs text-slate-400 text-center">
+                  Sin datos estadísticos para mostrar con los filtros aplicados.
+                </p>
+              )}
+              <canvas
+                ref={canvasEvidenciasRef}
+                className={sinDatosSegundaGrafica ? 'hidden' : ''}
+              ></canvas>
             </div>
           </div>
         </div>
@@ -424,11 +512,11 @@ export default function App() {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto max-h-60 overflow-y-auto rounded-md border border-slate-800/70">
             {tabActiva === 'casos' && (
               <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="bg-slate-950/70 text-slate-400 border-b border-slate-800 text-xs uppercase">
+                <thead className="sticky top-0 bg-slate-950 z-10">
+                  <tr className="text-slate-400 border-b border-slate-800 text-xs uppercase">
                     <th className="py-2.5 px-3">Número de Caso</th>
                     <th className="py-2.5 px-3">Título de Investigación</th>
                     <th className="py-2.5 px-3">Prioridad</th>
@@ -438,40 +526,48 @@ export default function App() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800">
-                  {casos.map((c) => (
-                    <tr key={c.id_caso} className="hover:bg-slate-800/40">
-                      <td className="py-2.5 px-3 font-mono font-semibold text-cyan-400">
-                        {c.numero_caso}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-100">{c.titulo}</td>
-                      <td className="py-2.5 px-3">
-                        <span className={badgePrioridad(c.prioridad)}>
-                          {c.prioridad}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span className={badgeEstatus(c.estatus)}>
-                          {c.estatus}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-300">
-                        {c.id_capturista
-                          ? `Investigador #${c.id_capturista}`
-                          : 'Sin asignar'}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-xs text-slate-400">
-                        {String(c.fecha_apertura).slice(0, 16)}
+                  {casos.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-400 text-xs">
+                        No se encontraron casos con los filtros seleccionados.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    casos.map((c) => (
+                      <tr key={c.id_caso} className="hover:bg-slate-800/40">
+                        <td className="py-2.5 px-3 font-mono font-semibold text-cyan-400">
+                          {c.numero_caso}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-100">{c.titulo}</td>
+                        <td className="py-2.5 px-3">
+                          <span className={badgePrioridad(c.prioridad)}>
+                            {c.prioridad}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className={badgeEstatus(c.estatus)}>
+                            {c.estatus}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-300">
+                          {c.id_capturista
+                            ? `Investigador #${c.id_capturista}`
+                            : 'Sin asignar'}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-xs text-slate-400">
+                          {String(c.fecha_apertura).slice(0, 16)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             )}
 
             {tabActiva === 'captura' && (
               <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="bg-slate-950/70 text-slate-400 border-b border-slate-800 text-xs uppercase">
+                <thead className="sticky top-0 bg-slate-950 z-10">
+                  <tr className="text-slate-400 border-b border-slate-800 text-xs uppercase">
                     <th className="py-2.5 px-3">ID Capturista</th>
                     <th className="py-2.5 px-3">Investigador</th>
                     <th className="py-2.5 px-3">Total Capturas</th>
@@ -482,29 +578,37 @@ export default function App() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800">
-                  {evidencias.por_capturista.map((cap) => (
-                    <tr key={cap.id_capturista} className="hover:bg-slate-800/40">
-                      <td className="py-2.5 px-3 font-mono text-cyan-400">
-                        #{cap.id_capturista}
+                  {evidencias.por_capturista.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-slate-400 text-xs">
+                        No hay registros de captura para los filtros seleccionados.
                       </td>
-                      <td className="py-2.5 px-3">{cap.nombre}</td>
-                      <td className="py-2.5 px-3 font-semibold">{cap.capturas}</td>
-                      <td className="py-2.5 px-3 font-mono text-xs text-slate-300">
-                        {cap.archivos_sha256}
-                      </td>
-                      <td className="py-2.5 px-3 text-sky-400">{cap.imagenes ?? 0}</td>
-                      <td className="py-2.5 px-3 text-indigo-400">{cap.documentos ?? 0}</td>
-                      <td className="py-2.5 px-3 text-emerald-400">{cap.audios ?? 0}</td>
                     </tr>
-                  ))}
+                  ) : (
+                    evidencias.por_capturista.map((cap) => (
+                      <tr key={cap.id_capturista} className="hover:bg-slate-800/40">
+                        <td className="py-2.5 px-3 font-mono text-cyan-400">
+                          #{cap.id_capturista}
+                        </td>
+                        <td className="py-2.5 px-3">{cap.nombre}</td>
+                        <td className="py-2.5 px-3 font-semibold">{cap.capturas}</td>
+                        <td className="py-2.5 px-3 font-mono text-xs text-slate-300">
+                          {cap.archivos_sha256}
+                        </td>
+                        <td className="py-2.5 px-3 text-sky-400">{cap.imagenes ?? 0}</td>
+                        <td className="py-2.5 px-3 text-indigo-400">{cap.documentos ?? 0}</td>
+                        <td className="py-2.5 px-3 text-emerald-400">{cap.audios ?? 0}</td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             )}
 
             {tabActiva === 'herramientas' && (
               <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="bg-slate-950/70 text-slate-400 border-b border-slate-800 text-xs uppercase">
+                <thead className="sticky top-0 bg-slate-950 z-10">
+                  <tr className="text-slate-400 border-b border-slate-800 text-xs uppercase">
                     <th className="py-2.5 px-3">Herramienta OSINT</th>
                     <th className="py-2.5 px-3">Categoría</th>
                     <th className="py-2.5 px-3">Frecuencia de Uso</th>
@@ -512,98 +616,112 @@ export default function App() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800">
-                  {herramientas.map((h) => (
-                    <tr key={h.id_herramienta} className="hover:bg-slate-800/40">
-                      <td className="py-2.5 px-3 font-semibold text-cyan-400">
-                        {h.nombre}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-300">{h.categoria}</td>
-                      <td className="py-2.5 px-3">{h.consultas} consultas</td>
-                      <td className="py-2.5 px-3 font-mono text-xs text-slate-400">
-                        {h.ultima_ejecucion}
+                  {herramientas.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-8 text-center text-slate-400 text-xs">
+                        No hay herramientas OSINT que coincidan con el filtro aplicado.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    herramientas.map((h) => (
+                      <tr key={h.id_herramienta} className="hover:bg-slate-800/40">
+                        <td className="py-2.5 px-3 font-semibold text-cyan-400">
+                          {h.nombre}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-300">{h.categoria}</td>
+                        <td className="py-2.5 px-3">{h.consultas} consultas</td>
+                        <td className="py-2.5 px-3 font-mono text-xs text-slate-400">
+                          {h.ultima_ejecucion}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             )}
 
             {tabActiva === 'canales' && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  {canales.map((can, idx) => (
-                    <div
-                      key={idx}
-                      className="bg-slate-950/70 border border-slate-800 rounded-lg p-3"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-cyan-400">
-                          {can.canal}
-                        </span>
-                        <span className="text-xs font-mono text-slate-400">
-                          {can.porcentaje_uso ?? 0}%
-                        </span>
-                      </div>
-                      <div className="text-2xl font-bold text-slate-100 mt-1">
-                        {can.consultas_totales}
-                      </div>
-                      <div className="flex gap-3 text-xs mt-1.5">
-                        <span className="text-emerald-400">
-                          ✓ {can.consultas_exitosas ?? 0} exitosas
-                        </span>
-                        <span className="text-rose-400">
-                          ✕ {can.consultas_fallidas ?? 0} fallidas
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+              canales.length === 0 ? (
+                <div className="py-8 text-center text-slate-400 text-xs">
+                  No se encontraron registros de canales externos en la base de datos.
                 </div>
-
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead>
-                    <tr className="bg-slate-950/70 text-slate-400 border-b border-slate-800 text-xs uppercase">
-                      <th className="py-2.5 px-3">Canal Externo</th>
-                      <th className="py-2.5 px-3">Totales</th>
-                      <th className="py-2.5 px-3">Exitosas</th>
-                      <th className="py-2.5 px-3">Fallidas</th>
-                      <th className="py-2.5 px-3">% Uso</th>
-                      <th className="py-2.5 px-3">Usuarios</th>
-                      <th className="py-2.5 px-3">Latencia</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800">
+              ) : (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     {canales.map((can, idx) => (
-                      <tr key={idx} className="hover:bg-slate-800/40">
-                        <td className="py-2.5 px-3 font-semibold text-cyan-400">
-                          {can.canal}
-                        </td>
-                        <td className="py-2.5 px-3 font-semibold">
+                      <div
+                        key={idx}
+                        className="bg-slate-950/70 border border-slate-800 rounded-lg p-3"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-cyan-400">
+                            {can.canal}
+                          </span>
+                          <span className="text-xs font-mono text-slate-400">
+                            {can.porcentaje_uso ?? 0}%
+                          </span>
+                        </div>
+                        <div className="text-2xl font-bold text-slate-100 mt-1">
                           {can.consultas_totales}
-                        </td>
-                        <td className="py-2.5 px-3 text-emerald-400">
-                          {can.consultas_exitosas ?? 0}
-                        </td>
-                        <td className="py-2.5 px-3 text-rose-400">
-                          {can.consultas_fallidas ?? 0}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-xs text-slate-300">
-                          {can.porcentaje_uso ?? 0}%
-                        </td>
-                        <td className="py-2.5 px-3">{can.usuarios_vinculados}</td>
-                        <td className="py-2.5 px-3 font-mono text-xs text-slate-300">
-                          {can.tiempo_respuesta_ms} ms
-                        </td>
-                      </tr>
+                        </div>
+                        <div className="flex gap-3 text-xs mt-1.5">
+                          <span className="text-emerald-400">
+                            ✓ {can.consultas_exitosas ?? 0} exitosas
+                          </span>
+                          <span className="text-rose-400">
+                            ✕ {can.consultas_fallidas ?? 0} fallidas
+                          </span>
+                        </div>
+                      </div>
                     ))}
-                  </tbody>
-                </table>
-              </div>
+                  </div>
+
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead className="sticky top-0 bg-slate-950 z-10">
+                      <tr className="text-slate-400 border-b border-slate-800 text-xs uppercase">
+                        <th className="py-2.5 px-3">Canal Externo</th>
+                        <th className="py-2.5 px-3">Totales</th>
+                        <th className="py-2.5 px-3">Exitosas</th>
+                        <th className="py-2.5 px-3">Fallidas</th>
+                        <th className="py-2.5 px-3">% Uso</th>
+                        <th className="py-2.5 px-3">Usuarios</th>
+                        <th className="py-2.5 px-3">Latencia</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {canales.map((can, idx) => (
+                        <tr key={idx} className="hover:bg-slate-800/40">
+                          <td className="py-2.5 px-3 font-semibold text-cyan-400">
+                            {can.canal}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold">
+                            {can.consultas_totales}
+                          </td>
+                          <td className="py-2.5 px-3 text-emerald-400">
+                            {can.consultas_exitosas ?? 0}
+                          </td>
+                          <td className="py-2.5 px-3 text-rose-400">
+                            {can.consultas_fallidas ?? 0}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-xs text-slate-300">
+                            {can.porcentaje_uso ?? 0}%
+                          </td>
+                          <td className="py-2.5 px-3">{can.usuarios_vinculados}</td>
+                          <td className="py-2.5 px-3 font-mono text-xs text-slate-300">
+                            {can.tiempo_respuesta_ms} ms
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
             )}
 
             {tabActiva === 'auditoria' && (
               <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="bg-slate-950/70 text-slate-400 border-b border-slate-800 text-xs uppercase">
+                <thead className="sticky top-0 bg-slate-950 z-10">
+                  <tr className="text-slate-400 border-b border-slate-800 text-xs uppercase">
                     <th className="py-2.5 px-3">Fecha / Hora</th>
                     <th className="py-2.5 px-3">Usuario ID</th>
                     <th className="py-2.5 px-3">Módulo</th>
@@ -613,28 +731,40 @@ export default function App() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800">
-                  {auditoria.map((log) => (
-                    <tr key={log.id_bitacora} className="hover:bg-slate-800/40">
-                      <td className="py-2.5 px-3 font-mono text-xs text-slate-400">
-                        {String(log.fecha_evento).slice(0, 19)}
-                      </td>
-                      <td className="py-2.5 px-3 font-semibold">
-                        Usuario #{log.id_usuario ?? 'N/A'}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span className="bg-slate-800 text-cyan-400 px-2 py-0.5 rounded text-xs font-mono">
-                          {log.modulo}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-200">{log.accion}</td>
-                      <td className="py-2.5 px-3 text-slate-400">
-                        {log.entidad || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-xs text-slate-400">
-                        {log.ip_origen || '—'}
+                  {auditoria.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-400 text-xs">
+                        No se encontraron eventos de auditoría para los filtros seleccionados.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    auditoria.map((log) => (
+                      <tr key={log.id_bitacora} className="hover:bg-slate-800/40">
+                        <td className="py-2.5 px-3 font-mono text-xs text-slate-400">
+                          {String(log.fecha_evento).slice(0, 19)}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold">
+                          {log.id_usuario
+                            ? /^\d+$/.test(String(log.id_usuario))
+                              ? `Usuario #${log.id_usuario}`
+                              : String(log.id_usuario)
+                            : 'N/A'}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="bg-slate-800 text-cyan-400 px-2 py-0.5 rounded text-xs font-mono">
+                            {log.modulo}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-200">{log.accion}</td>
+                        <td className="py-2.5 px-3 text-slate-400">
+                          {log.entidad || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-xs text-slate-400">
+                          {log.ip_origen || '—'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             )}
