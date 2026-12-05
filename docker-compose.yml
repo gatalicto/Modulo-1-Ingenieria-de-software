@@ -18,6 +18,8 @@ services:
       - ./V202611160005__eq03_historial_estatus_caso.sql:/docker-entrypoint-initdb.d/05_historial_estatus_caso.sql:ro
       - ./V202611250001__eq08_historial_reportes.sql:/docker-entrypoint-initdb.d/06_historial_reportes.sql:ro
       - ./V202612010001__eq06_herramientas_referencias.sql:/docker-entrypoint-initdb.d/07_herramientas_referencias.sql:ro
+      - ./V202611250401__eq04_capturista_evidencias.sql:/docker-entrypoint-initdb.d/08_capturista_evidencias.sql:ro
+      - ./database/migrations/e10_tablas_chatbots.sql:/docker-entrypoint-initdb.d/09_tablas_chatbots.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-udint_user} -d ${POSTGRES_DB:-udint_db}"]
       interval: 5s
