@@ -27,7 +27,7 @@ def obtener_timeline(
     query = db.query(BitacoraAuditoria)
 
     if tipo_evento:
-        query = query.filter(BitacoraAuditoria.tipo_evento == tipo_evento)
+        query = query.filter(BitacoraAuditoria.accion == tipo_evento)
     if id_usuario:
         query = query.filter(BitacoraAuditoria.id_usuario == id_usuario)
 
