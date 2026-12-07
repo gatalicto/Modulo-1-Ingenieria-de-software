@@ -3,10 +3,16 @@
 -- =====================================================================
 
 INSERT INTO usuarios (id_usuario, usuario, nombre, correo, password_hash, id_rol)
-VALUES
-  (2, 'investigador1', 'Investigador Prueba', 'investigador1@upslp.edu.mx', 'PENDIENTE_HASH_ARGON2_EJECUTAR_CREAR_USUARIOS', COALESCE((SELECT id_rol FROM roles WHERE id_rol = 2), 1)),
-  (3, 'capturista1', 'Capturista Prueba', 'capturista1@upslp.edu.mx', 'PENDIENTE_HASH_ARGON2_EJECUTAR_CREAR_USUARIOS', COALESCE((SELECT id_rol FROM roles WHERE id_rol = 3), 1))
-ON CONFLICT (id_usuario) DO NOTHING;
+SELECT v.id_usuario, v.usuario, v.nombre, v.correo, v.password_hash, r.id_rol
+FROM (
+  VALUES
+    (2, 'investigador1', 'Investigador Prueba', 'investigador1@upslp.edu.mx', 'PENDIENTE_HASH_ARGON2_EJECUTAR_CREAR_USUARIOS', 'CAPTURISTA'),
+    (3, 'capturista1', 'Capturista Prueba', 'capturista1@upslp.edu.mx', 'PENDIENTE_HASH_ARGON2_EJECUTAR_CREAR_USUARIOS', 'CAPTURISTA')
+) AS v(id_usuario, usuario, nombre, correo, password_hash, rol_nombre)
+JOIN roles r ON UPPER(r.nombre) = v.rol_nombre
+ON CONFLICT (id_usuario) DO UPDATE
+  SET id_rol = EXCLUDED.id_rol
+  WHERE usuarios.usuario = EXCLUDED.usuario;
 
 SELECT setval('usuarios_id_usuario_seq', (SELECT MAX(id_usuario) FROM usuarios));
 
@@ -25,13 +31,13 @@ INSERT INTO asignaciones_caso (id_caso, id_usuario, rol_en_caso, id_usuario_asig
 SELECT c.id_caso, v.id_usuario, v.rol_en_caso, 1, TRUE
 FROM (
     VALUES
-        ('UDINT-2026-0001', 1, 'INVESTIGADOR'),
+        ('UDINT-2026-0001', 1, 'CAPTURISTA'),
         ('UDINT-2026-0001', 2, 'CAPTURISTA'),
-        ('UDINT-2026-0002', 1, 'INVESTIGADOR'),
-        ('UDINT-2026-0003', 2, 'INVESTIGADOR'),
+        ('UDINT-2026-0002', 1, 'CAPTURISTA'),
+        ('UDINT-2026-0003', 2, 'CAPTURISTA'),
         ('UDINT-2026-0003', 3, 'CAPTURISTA'),
-        ('UDINT-2026-0004', 1, 'INVESTIGADOR'),
-        ('UDINT-2026-0005', 2, 'INVESTIGADOR')
+        ('UDINT-2026-0004', 1, 'CAPTURISTA'),
+        ('UDINT-2026-0005', 2, 'CAPTURISTA')
 ) AS v(numero_caso, id_usuario, rol_en_caso)
 JOIN casos c ON c.numero_caso = v.numero_caso
 WHERE NOT EXISTS (
