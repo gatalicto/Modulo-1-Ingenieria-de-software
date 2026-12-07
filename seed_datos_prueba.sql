@@ -31,13 +31,13 @@ INSERT INTO asignaciones_caso (id_caso, id_usuario, rol_en_caso, id_usuario_asig
 SELECT c.id_caso, v.id_usuario, v.rol_en_caso, 1, TRUE
 FROM (
     VALUES
-        ('UDINT-2026-0001', 1, 'CAPTURISTA'),
+        ('UDINT-2026-0001', 1, 'INVESTIGADOR'),
         ('UDINT-2026-0001', 2, 'CAPTURISTA'),
-        ('UDINT-2026-0002', 1, 'CAPTURISTA'),
-        ('UDINT-2026-0003', 2, 'CAPTURISTA'),
+        ('UDINT-2026-0002', 1, 'INVESTIGADOR'),
+        ('UDINT-2026-0003', 2, 'INVESTIGADOR'),
         ('UDINT-2026-0003', 3, 'CAPTURISTA'),
-        ('UDINT-2026-0004', 1, 'CAPTURISTA'),
-        ('UDINT-2026-0005', 2, 'CAPTURISTA')
+        ('UDINT-2026-0004', 1, 'INVESTIGADOR'),
+        ('UDINT-2026-0005', 2, 'INVESTIGADOR')
 ) AS v(numero_caso, id_usuario, rol_en_caso)
 JOIN casos c ON c.numero_caso = v.numero_caso
 WHERE NOT EXISTS (
