@@ -3,14 +3,19 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import (
     admin,
+    archivos_evidencia,
     auth,
     capturista,
     casos,
+    casos_asignados,
     consultor,
     credenciales,
+    evidencias,
+    evidencias_integracion,
     herramientas,
     ia,
     notificaciones,
+    relaciones,
     reportes,
     usuarios,
 )
@@ -41,6 +46,16 @@ app.include_router(usuarios.router)
 app.include_router(ia.router)
 app.include_router(notificaciones.router)
 app.include_router(credenciales.router)
+
+# Equipo 4: Módulo Capturista de evidencias (prefijo /api/v1/capturista)
+for _router_eq04 in (
+    casos_asignados,
+    evidencias,
+    archivos_evidencia,
+    relaciones,
+    evidencias_integracion,
+):
+    app.include_router(_router_eq04.router)
 
 
 @app.get("/health", tags=["Sistema"])

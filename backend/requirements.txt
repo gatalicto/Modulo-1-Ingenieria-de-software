@@ -13,3 +13,4 @@ fpdf2>=2.8.0
 openpyxl>=3.1.5
 PyJWT>=2.10.0
 python-multipart>=0.0.18
+jsonschema>=4.23.0
